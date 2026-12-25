@@ -24,12 +24,14 @@ import {
   BossDefinition,
   CampaignLevel,
   Difficulty,
+  DurationMinutes,
   GameRunResult,
   StoredGameData,
 } from './types';
 import { BOSSES, CAMPAIGN_LEVELS } from './wordBanks';
 import { formatSecondsCompact, getWeakKeys } from './storage';
 import { arcadeAudio } from './audioEngine';
+import { DurationSelector } from './DurationSelector';
 
 export function renderAchievementIcon(icon: AchievementDef['icon'], className = 'h-4 w-4') {
   switch (icon) {
@@ -77,7 +79,7 @@ export const CampaignSelectView: React.FC<CampaignSelectProps> = ({
       {CAMPAIGN_LEVELS.map((level) => {
         const unlocked = level.id <= data.unlockedCampaignLevel;
         const best = data.campaignBestScores[level.id] ?? 0;
-        const cleared = level.id < data.unlockedCampaignLevel || best > 0 && level.id === 6;
+        const cleared = level.id < data.unlockedCampaignLevel || (level.id === 6 && best > 0);
 
         return (
           <div
@@ -134,6 +136,108 @@ export const CampaignSelectView: React.FC<CampaignSelectProps> = ({
     </div>
   </ScreenShell>
 );
+
+interface TimeAttackSetupProps {
+  data: StoredGameData;
+  onStartTimeAttack: (opts: {
+    difficulty: Difficulty;
+    durationMinutes: DurationMinutes;
+    speedMultiplier: number;
+  }) => void;
+  onBack: () => void;
+}
+
+export const TimeAttackSetupView: React.FC<TimeAttackSetupProps> = ({
+  data,
+  onStartTimeAttack,
+  onBack,
+}) => {
+  const [difficulty, setDifficulty] = useState<Difficulty>(data.settings.difficulty);
+  const [durationMinutes, setDurationMinutes] = useState<DurationMinutes>(
+    data.settings.preferredDurationMinutes ?? 3
+  );
+  const [speedMultiplier, setSpeedMultiplier] = useState<number>(data.settings.speedMultiplier);
+
+  return (
+    <ScreenShell
+      eyebrow="Timed High-Score Sprint"
+      title="Time Attack"
+      subtitle="Pick a preset duration (1–15 min), enter a custom timer (1–120 min), or play Unlimited."
+      onBack={onBack}
+    >
+      <div className="mx-auto max-w-xl rounded-2xl border border-slate-700/75 bg-[#080d1f]/88 p-6 backdrop-blur-md sm:p-8">
+        <DurationSelector
+          value={durationMinutes}
+          onChange={setDurationMinutes}
+          allowUnlimited
+          label="Mission Duration"
+        />
+
+        <div className="mt-6">
+          <label className="text-xs font-semibold tracking-[0.16em] text-slate-400 uppercase">
+            Difficulty
+          </label>
+          <div className="mt-2.5 grid grid-cols-3 gap-2.5">
+            {(['easy', 'medium', 'hard'] as Difficulty[]).map((d) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => {
+                  arcadeAudio.playUiClick();
+                  setDifficulty(d);
+                }}
+                className={`rounded-xl border py-2.5 text-sm font-bold uppercase tracking-wider transition ${
+                  difficulty === d
+                    ? 'border-sky-400/70 bg-sky-500/20 text-sky-200 shadow-[0_0_16px_rgba(56,189,248,0.2)]'
+                    : 'border-slate-700/70 bg-slate-900/60 text-slate-400 hover:text-white'
+                }`}
+              >
+                {d}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="mt-6">
+          <div className="flex items-center justify-between">
+            <label className="text-xs font-semibold tracking-[0.16em] text-slate-400 uppercase">
+              Falling Speed
+            </label>
+            <span className="font-mono text-sm font-bold tabular-nums text-sky-300">
+              {speedMultiplier.toFixed(1)}×
+            </span>
+          </div>
+          <input
+            type="range"
+            min={0.6}
+            max={1.8}
+            step={0.1}
+            value={speedMultiplier}
+            onChange={(e) => setSpeedMultiplier(parseFloat(e.target.value))}
+            className="mt-3 h-2 w-full cursor-pointer appearance-none rounded-full bg-slate-800 accent-sky-400"
+          />
+          <div className="mt-1.5 flex justify-between font-mono text-[11px] text-slate-500">
+            <span>0.6× Steady</span>
+            <span>1.0× Standard</span>
+            <span>1.8× Hyper</span>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            arcadeAudio.playUiClick();
+            onStartTimeAttack({ difficulty, durationMinutes, speedMultiplier });
+          }}
+          className="btn-primary-glow mt-7 flex w-full items-center justify-center gap-2.5 rounded-xl py-3.5 text-sm font-bold uppercase tracking-wider text-white"
+        >
+          <Play className="h-4 w-4" />
+          Launch Time Attack
+        </button>
+      </div>
+    </ScreenShell>
+  );
+};
 
 interface BossSelectProps {
   data: StoredGameData;
@@ -228,6 +332,7 @@ interface PracticeSetupProps {
     difficulty: Difficulty;
     speed: number;
     focusWeakKeys: boolean;
+    durationMinutes: DurationMinutes;
   }) => void;
   onBack: () => void;
 }
@@ -239,6 +344,9 @@ export const PracticeSetupView: React.FC<PracticeSetupProps> = ({
 }) => {
   const [difficulty, setDifficulty] = useState<Difficulty>(data.settings.difficulty);
   const [speed, setSpeed] = useState<number>(data.settings.practiceSpeed);
+  const [durationMinutes, setDurationMinutes] = useState<DurationMinutes>(
+    data.settings.preferredDurationMinutes
+  );
   const weakKeys = getWeakKeys(data);
   const [focusWeakKeys, setFocusWeakKeys] = useState<boolean>(
     data.settings.practiceFocusWeakKeys && weakKeys.length > 0
@@ -248,12 +356,20 @@ export const PracticeSetupView: React.FC<PracticeSetupProps> = ({
     <ScreenShell
       eyebrow="Zero-Risk Training"
       title="Practice Mode"
-      subtitle="No lives lost. Adjust word fall speed and optionally target your weakest keys detected from real games."
+      subtitle="No lives lost. Set a custom timer or play Unlimited, tune falling speed, and target your real weak keys."
       onBack={onBack}
     >
       <div className="mx-auto max-w-xl rounded-2xl border border-slate-700/75 bg-[#080d1f]/88 p-6 backdrop-blur-md sm:p-8">
+        {/* Session Duration */}
+        <DurationSelector
+          value={durationMinutes}
+          onChange={setDurationMinutes}
+          allowUnlimited
+          label="Practice Duration"
+        />
+
         {/* Difficulty */}
-        <div>
+        <div className="mt-6">
           <label className="text-xs font-semibold tracking-[0.16em] text-slate-400 uppercase">
             Word Difficulty
           </label>
@@ -346,7 +462,7 @@ export const PracticeSetupView: React.FC<PracticeSetupProps> = ({
           type="button"
           onClick={() => {
             arcadeAudio.playUiClick();
-            onStartPractice({ difficulty, speed, focusWeakKeys });
+            onStartPractice({ difficulty, speed, focusWeakKeys, durationMinutes });
           }}
           className="btn-primary-glow mt-7 flex w-full items-center justify-center gap-2.5 rounded-xl py-3.5 text-sm font-bold uppercase tracking-wider text-white"
         >
@@ -370,128 +486,138 @@ export const GameOverView: React.FC<GameOverViewProps> = ({
   onPlayAgain,
   onMenu,
   onViewStats,
-}) => (
-  <div className="relative flex min-h-screen w-full items-center justify-center overflow-hidden bg-[#040610] px-4 py-10 text-slate-100">
-    <div
-      className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_60%_50%_at_50%_30%,rgba(139,92,246,0.18),transparent_70%)]"
-      aria-hidden="true"
-    />
+}) => {
+  const correctChars = result.correctChars ?? Math.max(0, result.totalCharsTyped - result.mistakes);
+  const incorrectChars = result.incorrectChars ?? result.mistakes;
 
-    <div className="relative z-10 w-full max-w-2xl rounded-3xl border border-slate-700/75 bg-[#080d1f]/92 p-7 backdrop-blur-xl shadow-[0_30px_90px_rgba(0,0,0,0.8)] sm:p-9 view-enter">
-      <div className="text-center">
-        <p
-          className={`font-mono text-xs font-semibold tracking-[0.26em] uppercase ${
-            result.victory ? 'text-emerald-300' : 'text-rose-400'
-          }`}
-        >
-          {result.label}
-        </p>
-        <h2 className="mt-1.5 font-display text-4xl font-extrabold tracking-tight text-white sm:text-5xl">
-          {result.victory ? 'MISSION CLEAR' : 'GAME OVER'}
-        </h2>
-        <div className="mt-3 flex flex-wrap items-center justify-center gap-3 font-mono text-xs">
-          {result.isNewBestScore && (
-            <span className="text-amber-300 font-semibold uppercase tracking-wider">
-              ★ New High Score
-            </span>
-          )}
-          {result.isNewBestWpm && (
-            <span className="text-sky-300 font-semibold uppercase tracking-wider">
-              ⚡ New Best WPM
-            </span>
-          )}
-          {result.leveledUp && (
-            <span className="text-violet-300 font-semibold uppercase tracking-wider">
-              ↑ Level Up: {result.newLevel} ({result.newRankTitle})
-            </span>
-          )}
-        </div>
-      </div>
+  return (
+    <div className="relative flex min-h-screen w-full items-center justify-center overflow-hidden bg-[#040610] px-4 py-10 text-slate-100">
+      <div
+        className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_60%_50%_at_50%_30%,rgba(139,92,246,0.18),transparent_70%)]"
+        aria-hidden="true"
+      />
 
-      {/* Key Metrics */}
-      <div className="mt-7 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatTile label="Final Score" value={result.score.toLocaleString()} accent="text-white" />
-        <StatTile label="Speed" value={`${result.wpm} WPM`} accent="text-sky-300" />
-        <StatTile
-          label="Accuracy"
-          value={`${result.accuracy}%`}
-          accent={result.accuracy >= 95 ? 'text-emerald-300' : 'text-slate-100'}
-        />
-        <StatTile label="Words Blasted" value={String(result.wordsDestroyed)} accent="text-violet-300" />
-      </div>
-
-      {/* Secondary Metrics */}
-      <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4 font-mono">
-        <MiniStat label="Mistakes" value={String(result.mistakes)} />
-        <MiniStat label="Best Combo" value={`${result.highestCombo}×`} />
-        <MiniStat label="Survival Time" value={formatSecondsCompact(result.survivalSeconds)} />
-        <MiniStat label="XP Earned" value={`+${result.xpEarned}`} highlight />
-      </div>
-
-      {/* Unlocked Achievements */}
-      {result.unlockedAchievements.length > 0 && (
-        <div className="mt-6 rounded-2xl border border-amber-400/35 bg-amber-500/10 p-4">
-          <p className="font-mono text-[11px] font-semibold tracking-[0.18em] text-amber-300 uppercase">
-            Achievements Unlocked
+      <div className="relative z-10 w-full max-w-2xl rounded-3xl border border-slate-700/75 bg-[#080d1f]/92 p-7 backdrop-blur-xl shadow-[0_30px_90px_rgba(0,0,0,0.8)] sm:p-9 view-enter">
+        <div className="text-center">
+          <p
+            className={`font-mono text-xs font-semibold tracking-[0.26em] uppercase ${
+              result.victory ? 'text-emerald-300' : 'text-rose-400'
+            }`}
+          >
+            {result.label}
           </p>
-          <div className="mt-3 space-y-2">
-            {result.unlockedAchievements.map((ach) => (
-              <div key={ach.id} className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <span className="text-amber-300">{renderAchievementIcon(ach.icon)}</span>
-                  <div>
-                    <p className="text-sm font-bold text-white">{ach.title}</p>
-                    <p className="text-xs text-slate-300">{ach.description}</p>
-                  </div>
-                </div>
-                <span className="font-mono text-xs font-semibold text-amber-300">
-                  +{ach.xpReward} XP
-                </span>
-              </div>
-            ))}
+          <h2 className="mt-1.5 font-display text-4xl font-extrabold tracking-tight text-white sm:text-5xl">
+            {result.victory ? 'MISSION CLEAR' : 'GAME OVER'}
+          </h2>
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-3 font-mono text-xs">
+            {result.isNewBestScore && (
+              <span className="font-semibold tracking-wider text-amber-300 uppercase">
+                ★ New Personal Best
+              </span>
+            )}
+            {result.isNewBestWpm && (
+              <span className="font-semibold tracking-wider text-sky-300 uppercase">
+                ⚡ New Best WPM
+              </span>
+            )}
+            {result.leveledUp && (
+              <span className="font-semibold tracking-wider text-violet-300 uppercase">
+                ↑ Level Up: {result.newLevel} ({result.newRankTitle})
+              </span>
+            )}
           </div>
         </div>
-      )}
 
-      {/* Actions */}
-      <div className="mt-7 grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <button
-          type="button"
-          onClick={() => {
-            arcadeAudio.playUiClick();
-            onPlayAgain();
-          }}
-          className="btn-primary-glow flex items-center justify-center gap-2 rounded-xl py-3.5 text-sm font-bold uppercase tracking-wider text-white"
-        >
-          <RotateCcw className="h-4 w-4" />
-          Play Again
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            arcadeAudio.playUiClick();
-            onMenu();
-          }}
-          className="flex items-center justify-center gap-2 rounded-xl border border-slate-700/80 bg-slate-900/70 py-3.5 text-sm font-bold uppercase tracking-wider text-slate-200 transition hover:border-sky-400/50 hover:text-white"
-        >
-          <Home className="h-4 w-4" />
-          Main Menu
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            arcadeAudio.playUiClick();
-            onViewStats();
-          }}
-          className="flex items-center justify-center gap-2 rounded-xl border border-slate-700/80 bg-slate-900/70 py-3.5 text-sm font-bold uppercase tracking-wider text-slate-200 transition hover:border-violet-400/50 hover:text-white"
-        >
-          <BarChart3 className="h-4 w-4" />
-          Statistics
-        </button>
+        {/* Key Metrics */}
+        <div className="mt-7 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <StatTile label="Final Score" value={result.score.toLocaleString()} accent="text-white" />
+          <StatTile label="Speed" value={`${result.wpm} WPM`} accent="text-sky-300" />
+          <StatTile
+            label="Accuracy"
+            value={`${result.accuracy}%`}
+            accent={result.accuracy >= 95 ? 'text-emerald-300' : 'text-slate-100'}
+          />
+          <StatTile label="Words Blasted" value={String(result.wordsDestroyed)} accent="text-violet-300" />
+        </div>
+
+        {/* Secondary Detailed Telemetry */}
+        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4 font-mono">
+          <MiniStat label="Correct Chars" value={correctChars.toLocaleString()} />
+          <MiniStat label="Incorrect Chars" value={incorrectChars.toLocaleString()} />
+          <MiniStat label="Best Combo" value={`${result.highestCombo}×`} />
+          <MiniStat label="Duration" value={formatSecondsCompact(result.survivalSeconds)} />
+        </div>
+        <div className="mt-3 grid grid-cols-3 gap-3 font-mono">
+          <MiniStat label="Personal Best" value={result.personalBestScore.toLocaleString()} />
+          <MiniStat label="Mistakes" value={String(result.mistakes)} />
+          <MiniStat label="XP Earned" value={`+${result.xpEarned}`} highlight />
+        </div>
+
+        {/* Unlocked Achievements */}
+        {result.unlockedAchievements.length > 0 && (
+          <div className="mt-6 rounded-2xl border border-amber-400/35 bg-amber-500/10 p-4">
+            <p className="font-mono text-[11px] font-semibold tracking-[0.18em] text-amber-300 uppercase">
+              Achievements Unlocked
+            </p>
+            <div className="mt-3 space-y-2">
+              {result.unlockedAchievements.map((ach) => (
+                <div key={ach.id} className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <span className="text-amber-300">{renderAchievementIcon(ach.icon)}</span>
+                    <div>
+                      <p className="text-sm font-bold text-white">{ach.title}</p>
+                      <p className="text-xs text-slate-300">{ach.description}</p>
+                    </div>
+                  </div>
+                  <span className="font-mono text-xs font-semibold text-amber-300">
+                    +{ach.xpReward} XP
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Actions */}
+        <div className="mt-7 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <button
+            type="button"
+            onClick={() => {
+              arcadeAudio.playUiClick();
+              onPlayAgain();
+            }}
+            className="btn-primary-glow flex items-center justify-center gap-2 rounded-xl py-3.5 text-sm font-bold uppercase tracking-wider text-white"
+          >
+            <RotateCcw className="h-4 w-4" />
+            Play Again
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              arcadeAudio.playUiClick();
+              onMenu();
+            }}
+            className="flex items-center justify-center gap-2 rounded-xl border border-slate-700/80 bg-slate-900/70 py-3.5 text-sm font-bold uppercase tracking-wider text-slate-200 transition hover:border-sky-400/50 hover:text-white"
+          >
+            <Home className="h-4 w-4" />
+            Main Menu
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              arcadeAudio.playUiClick();
+              onViewStats();
+            }}
+            className="flex items-center justify-center gap-2 rounded-xl border border-slate-700/80 bg-slate-900/70 py-3.5 text-sm font-bold uppercase tracking-wider text-slate-200 transition hover:border-violet-400/50 hover:text-white"
+          >
+            <BarChart3 className="h-4 w-4" />
+            Statistics
+          </button>
+        </div>
       </div>
     </div>
-  </div>
-);
+  );
+};
 
 const StatTile: React.FC<{ label: string; value: string; accent: string }> = ({
   label,

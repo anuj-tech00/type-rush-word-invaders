@@ -2,6 +2,7 @@ import { GameSettings } from './types';
 
 class ArcadeAudioEngine {
   private ctx: AudioContext | null = null;
+  private musicGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private musicTimer: number | null = null;
   private musicStep = 0;
@@ -14,12 +15,25 @@ class ArcadeAudioEngine {
     musicVolume: 0.28,
     difficulty: 'medium',
     visualEffects: true,
-    practiceSpeed: 1,
+    speedMultiplier: 1.0,
+    practiceSpeed: 1.0,
     practiceFocusWeakKeys: false,
+    preferredDurationMinutes: null,
   };
 
   public syncSettings(settings: GameSettings): void {
     this.currentSettings = settings;
+    if (this.musicGain && this.ctx) {
+      try {
+        const target =
+          settings.soundEnabled && settings.musicEnabled && this.musicActive
+            ? Math.max(0, Math.min(1, settings.musicVolume))
+            : 0;
+        this.musicGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.03);
+      } catch {
+        // Ignore AudioParam scheduling errors when context is closed
+      }
+    }
     if (!settings.soundEnabled || !settings.musicEnabled) {
       this.stopMusic();
     }
@@ -32,24 +46,40 @@ class ArcadeAudioEngine {
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return null;
 
-    if (!this.ctx) {
-      this.ctx = new AudioCtx();
-    }
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {
-        // Ignore before user gesture
-      });
-    }
-    if (!this.noiseBuffer && this.ctx) {
-      const length = Math.floor(this.ctx.sampleRate * 0.45);
-      const buffer = this.ctx.createBuffer(1, length, this.ctx.sampleRate);
-      const data = buffer.getChannelData(0);
-      for (let i = 0; i < length; i++) {
-        data[i] = Math.random() * 2 - 1;
+    try {
+      if (!this.ctx || this.ctx.state === 'closed') {
+        this.ctx = new AudioCtx();
+        this.musicGain = null;
+        this.noiseBuffer = null;
       }
-      this.noiseBuffer = buffer;
+      if (this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {
+          // Audio unlocks automatically on next user gesture
+        });
+      }
+      if (!this.musicGain) {
+        this.musicGain = this.ctx.createGain();
+        this.musicGain.gain.setValueAtTime(
+          this.currentSettings.soundEnabled && this.currentSettings.musicEnabled
+            ? this.currentSettings.musicVolume
+            : 0,
+          this.ctx.currentTime
+        );
+        this.musicGain.connect(this.ctx.destination);
+      }
+      if (!this.noiseBuffer) {
+        const length = Math.floor(this.ctx.sampleRate * 0.45);
+        const buffer = this.ctx.createBuffer(1, length, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < length; i++) {
+          data[i] = Math.random() * 2 - 1;
+        }
+        this.noiseBuffer = buffer;
+      }
+      return this.ctx;
+    } catch {
+      return null;
     }
-    return this.ctx;
   }
 
   public unlock(): void {
@@ -75,6 +105,47 @@ class ArcadeAudioEngine {
     osc.stop(now + 0.045);
   }
 
+  public playGameStart(): void {
+    if (!this.currentSettings.soundEnabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const vol = Math.max(0.22, this.currentSettings.shootVolume) * 0.14;
+    const notes = [330, 440, 554.37, 659.25];
+    notes.forEach((f, idx) => {
+      const start = now + idx * 0.055;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, start);
+      gain.gain.setValueAtTime(vol, start);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.22);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.24);
+    });
+  }
+
+  public playTargetFreeze(): void {
+    if (!this.currentSettings.soundEnabled || this.currentSettings.shootVolume <= 0.01) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const vol = this.currentSettings.shootVolume * 0.085;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(980, now);
+    osc.frequency.exponentialRampToValueAtTime(1480, now + 0.06);
+    gain.gain.setValueAtTime(vol, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.09);
+  }
+
   public playLaserShot(combo = 0): void {
     if (!this.currentSettings.soundEnabled || this.currentSettings.shootVolume <= 0.01) return;
     const ctx = this.ensureContext();
@@ -82,9 +153,8 @@ class ArcadeAudioEngine {
 
     const now = ctx.currentTime;
     const vol = this.currentSettings.shootVolume;
-    const pitchBoost = Math.min(260, combo * 16);
+    const pitchBoost = Math.min(280, combo * 16);
 
-    // Primary sci-fi laser zap
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sawtooth';
@@ -105,7 +175,6 @@ class ArcadeAudioEngine {
     osc.start(now);
     osc.stop(now + 0.1);
 
-    // Crisp transient tick
     const snap = ctx.createOscillator();
     const snapGain = ctx.createGain();
     snap.type = 'triangle';
@@ -155,7 +224,6 @@ class ArcadeAudioEngine {
     const vol = this.currentSettings.explosionVolume;
     const dur = size === 'boss' ? 0.65 : 0.32;
 
-    // Deep sub boom
     const boom = ctx.createOscillator();
     const boomGain = ctx.createGain();
     boom.type = 'sine';
@@ -170,7 +238,6 @@ class ArcadeAudioEngine {
     boom.start(now);
     boom.stop(now + dur + 0.02);
 
-    // Filtered noise crash
     if (this.noiseBuffer) {
       const noise = ctx.createBufferSource();
       noise.buffer = this.noiseBuffer;
@@ -277,16 +344,20 @@ class ArcadeAudioEngine {
       return;
     }
     const ctx = this.ensureContext();
-    if (!ctx) return;
+    if (!ctx || !this.musicGain) return;
 
+    this.stopMusic();
     this.musicActive = true;
-    const bassSeq = [55, 55, 65.41, 55, 49, 49, 55, 61.74]; // A1 dark synthwave groove
+    this.musicGain.gain.setTargetAtTime(this.currentSettings.musicVolume, ctx.currentTime, 0.05);
+
+    const bassSeq = [55, 55, 65.41, 55, 49, 49, 55, 61.74];
     const arpSeq = [220, 261.63, 329.63, 392, 329.63, 261.63, 293.66, 392];
 
     const tick = () => {
       if (
         !this.musicActive ||
         !this.ctx ||
+        !this.musicGain ||
         !this.currentSettings.soundEnabled ||
         !this.currentSettings.musicEnabled ||
         this.currentSettings.musicVolume <= 0.01
@@ -296,10 +367,8 @@ class ArcadeAudioEngine {
       }
 
       const now = this.ctx.currentTime;
-      const vol = this.currentSettings.musicVolume;
       const step = this.musicStep++;
 
-      // Pulsing synth bass every step
       const bass = this.ctx.createOscillator();
       const bFilter = this.ctx.createBiquadFilter();
       const bGain = this.ctx.createGain();
@@ -308,24 +377,23 @@ class ArcadeAudioEngine {
       bFilter.type = 'lowpass';
       bFilter.frequency.setValueAtTime(240, now);
       bFilter.frequency.exponentialRampToValueAtTime(110, now + 0.19);
-      bGain.gain.setValueAtTime(0.08 * vol, now);
+      bGain.gain.setValueAtTime(0.08, now);
       bGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.21);
       bass.connect(bFilter);
       bFilter.connect(bGain);
-      bGain.connect(this.ctx.destination);
+      bGain.connect(this.musicGain);
       bass.start(now);
       bass.stop(now + 0.22);
 
-      // Subtle space arp every other step
       if (step % 2 === 0) {
         const arp = this.ctx.createOscillator();
         const aGain = this.ctx.createGain();
         arp.type = 'triangle';
         arp.frequency.setValueAtTime(arpSeq[(step / 2) % arpSeq.length], now);
-        aGain.gain.setValueAtTime(0.045 * vol, now);
+        aGain.gain.setValueAtTime(0.045, now);
         aGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
         arp.connect(aGain);
-        aGain.connect(this.ctx.destination);
+        aGain.connect(this.musicGain);
         arp.start(now);
         arp.stop(now + 0.3);
       }
@@ -340,6 +408,13 @@ class ArcadeAudioEngine {
     if (this.musicTimer !== null) {
       window.clearInterval(this.musicTimer);
       this.musicTimer = null;
+    }
+    if (this.musicGain && this.ctx) {
+      try {
+        this.musicGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.02);
+      } catch {
+        // Ignore when context is closing
+      }
     }
   }
 }

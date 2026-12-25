@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { Difficulty, GameSettings } from './types';
 import { ScreenShell } from './GameOverlays';
+import { DurationSelector } from './DurationSelector';
 import { arcadeAudio } from './audioEngine';
 
 interface SettingsViewProps {
@@ -128,6 +129,40 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   {d}
                 </button>
               ))}
+            </div>
+          </div>
+
+          <div className="mt-6 border-t border-slate-800/70 pt-5">
+            <DurationSelector
+              value={settings.preferredDurationMinutes}
+              onChange={(mins) => onUpdateSettings({ preferredDurationMinutes: mins })}
+              allowUnlimited
+              label="Default Timed Session Duration"
+            />
+          </div>
+
+          <div className="mt-6 border-t border-slate-800/70 pt-5">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-semibold tracking-[0.16em] text-slate-400 uppercase">
+                Falling Speed Multiplier
+              </label>
+              <span className="font-mono text-sm font-bold tabular-nums text-sky-300">
+                {settings.speedMultiplier.toFixed(1)}×
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0.6}
+              max={1.8}
+              step={0.1}
+              value={settings.speedMultiplier}
+              onChange={(e) => onUpdateSettings({ speedMultiplier: parseFloat(e.target.value) })}
+              className="mt-3 h-2 w-full cursor-pointer appearance-none rounded-full bg-slate-800 accent-sky-400"
+            />
+            <div className="mt-1.5 flex justify-between font-mono text-[11px] text-slate-500">
+              <span>0.6× Steady</span>
+              <span>1.0× Standard</span>
+              <span>1.8× Hyper</span>
             </div>
           </div>
 

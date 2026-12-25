@@ -3,7 +3,7 @@ import { AchievementDef, BossDefinition, CampaignLevel, Difficulty } from './typ
 export const WORD_BANKS: Record<Difficulty, string[]> = {
   easy: [
     'star', 'moon', 'ship', 'beam', 'nova', 'flux', 'orb', 'warp', 'void', 'ion',
-    'glow', 'dash', 'fire', 'bolt', 'wing', 'core', 'dock', 'fuel', 'glow', 'halo',
+    'glow', 'dash', 'fire', 'bolt', 'wing', 'core', 'dock', 'fuel', 'gold', 'halo',
     'jump', 'keys', 'lock', 'mars', 'neon', 'pace', 'peak', 'ping', 'quad', 'race',
     'ring', 'scan', 'shot', 'skip', 'spin', 'sync', 'tail', 'task', 'time', 'type',
     'unit', 'wave', 'wind', 'wire', 'word', 'zero', 'zone', 'zoom', 'apex', 'atom',
@@ -13,7 +13,7 @@ export const WORD_BANKS: Record<Difficulty, string[]> = {
     'iron', 'jets', 'keen', 'kick', 'land', 'lane', 'last', 'lead', 'lens', 'lift',
     'line', 'link', 'loop', 'lost', 'main', 'mark', 'mass', 'mind', 'mode', 'move',
     'near', 'next', 'node', 'open', 'path', 'play', 'port', 'pure', 'push', 'rail',
-    'rank', 'rays', 'read', 'rise', 'rock', 'safe', 'save', 'seek', 'ship', 'side',
+    'rank', 'rays', 'read', 'rise', 'rock', 'safe', 'save', 'seek', 'sail', 'side',
     'slow', 'snap', 'snow', 'soar', 'soft', 'solo', 'song', 'soon', 'soul', 'spot',
     'stay', 'step', 'sun', 'swap', 'tank', 'team', 'test', 'text', 'tide', 'true',
     'turn', 'twin', 'vast', 'view', 'volt', 'wake', 'wall', 'west', 'wide', 'will',

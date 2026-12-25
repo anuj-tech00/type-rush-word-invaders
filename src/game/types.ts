@@ -1,6 +1,7 @@
 export type AppScreen =
   | 'menu'
   | 'campaign'
+  | 'time-attack-setup'
   | 'boss-select'
   | 'practice-setup'
   | 'playing'
@@ -17,6 +18,9 @@ export type GameMode =
 
 export type Difficulty = 'easy' | 'medium' | 'hard';
 
+/** Duration in minutes (1..120), or null for Unlimited / no countdown timer. */
+export type DurationMinutes = number | null;
+
 export interface GameSettings {
   soundEnabled: boolean;
   shootVolume: number; // 0..1
@@ -25,8 +29,10 @@ export interface GameSettings {
   musicVolume: number; // 0..1
   difficulty: Difficulty;
   visualEffects: boolean;
-  practiceSpeed: number; // 0.5..2.0 multiplier
+  speedMultiplier: number; // 0.6..1.8 global falling speed multiplier
+  practiceSpeed: number; // 0.5..2.0 practice speed multiplier
   practiceFocusWeakKeys: boolean;
+  preferredDurationMinutes: DurationMinutes; // null = Unlimited, 1..120 = minutes
 }
 
 export interface CampaignLevel {
@@ -56,6 +62,10 @@ export interface BossDefinition {
 export interface GameLaunchConfig {
   mode: GameMode;
   difficulty: Difficulty;
+  /** Optional countdown timer in seconds; undefined/null means Unlimited mode. */
+  durationSeconds?: number | null;
+  /** Falling speed multiplier (0.5..2.0). */
+  speedMultiplier?: number;
   campaignLevel?: CampaignLevel;
   boss?: BossDefinition;
   practiceSpeed?: number;
@@ -81,10 +91,13 @@ export interface GameSessionRecord {
   wpm: number;
   accuracy: number;
   wordsDestroyed: number;
-  totalCharsTyped: number;
+  totalCharsTyped: number; // total keystroke attempts (correct + incorrect)
+  correctChars?: number;
+  incorrectChars?: number;
   mistakes: number;
   highestCombo: number;
   survivalSeconds: number;
+  configuredDurationSeconds?: number | null;
   xpEarned: number;
   campaignLevelId?: number;
   bossId?: string;
@@ -93,6 +106,7 @@ export interface GameSessionRecord {
 export interface GameRunResult extends GameSessionRecord {
   isNewBestScore: boolean;
   isNewBestWpm: boolean;
+  personalBestScore: number;
   leveledUp: boolean;
   previousLevel: number;
   newLevel: number;
@@ -143,13 +157,17 @@ export interface HudSnapshot {
   multiplier: number;
   wordsDestroyed: number;
   wordsTarget?: number;
+  elapsedSeconds: number;
   remainingSeconds?: number;
+  durationTotalSeconds?: number;
   bossHp?: number;
   bossMaxHp?: number;
   bossName?: string;
   isPaused: boolean;
   lockedWord?: string;
+  isLockedFrozen?: boolean;
   typedPrefix?: string;
+  wrongInput?: string;
   hasMistake?: boolean;
 }
 

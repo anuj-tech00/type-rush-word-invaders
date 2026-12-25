@@ -4,6 +4,7 @@ import {
   BossDefinition,
   CampaignLevel,
   Difficulty,
+  DurationMinutes,
   GameLaunchConfig,
   GameRunResult,
   GameSessionRecord,
@@ -26,6 +27,7 @@ import {
   CampaignSelectView,
   GameOverView,
   PracticeSetupView,
+  TimeAttackSetupView,
 } from './game/GameOverlays';
 import { StatisticsView } from './game/StatisticsView';
 import { SettingsView } from './game/SettingsView';
@@ -36,6 +38,11 @@ export default function App() {
   const [launchConfig, setLaunchConfig] = useState<GameLaunchConfig | null>(null);
   const [lastResult, setLastResult] = useState<GameRunResult | null>(null);
   const nonceRef = useRef(1);
+  const dataRef = useRef(data);
+
+  useEffect(() => {
+    dataRef.current = data;
+  }, [data]);
 
   useEffect(() => {
     document.documentElement.classList.add('dark');
@@ -64,29 +71,60 @@ export default function App() {
     setScreen('playing');
   }, []);
 
+  // Survival defaults to Unlimited (no forced countdown timer) unless user sets a default in Settings
   const handlePlayQuick = useCallback(() => {
     launchGame({
       mode: 'survival',
       difficulty: data.settings.difficulty,
+      durationSeconds: null,
+      speedMultiplier: data.settings.speedMultiplier,
     });
-  }, [data.settings.difficulty, launchGame]);
+  }, [data.settings.difficulty, data.settings.speedMultiplier, launchGame]);
 
-  const handleStartTimeAttack = useCallback(() => {
-    launchGame({
-      mode: 'time-attack',
-      difficulty: data.settings.difficulty,
-    });
-  }, [data.settings.difficulty, launchGame]);
+  const handleOpenTimeAttackSetup = useCallback(() => {
+    setScreen('time-attack-setup');
+  }, []);
+
+  const handleStartTimeAttack = useCallback(
+    (opts: {
+      difficulty: Difficulty;
+      durationMinutes: DurationMinutes;
+      speedMultiplier: number;
+    }) => {
+      setData((prev) => {
+        const next: StoredGameData = {
+          ...prev,
+          settings: {
+            ...prev.settings,
+            preferredDurationMinutes: opts.durationMinutes,
+            speedMultiplier: opts.speedMultiplier,
+          },
+        };
+        saveGameData(next);
+        return next;
+      });
+      launchGame({
+        mode: 'time-attack',
+        difficulty: opts.difficulty,
+        durationSeconds:
+          opts.durationMinutes !== null ? opts.durationMinutes * 60 : null,
+        speedMultiplier: opts.speedMultiplier,
+      });
+    },
+    [launchGame]
+  );
 
   const handleSelectCampaignLevel = useCallback(
     (level: CampaignLevel) => {
       launchGame({
         mode: 'campaign',
         difficulty: level.difficulty,
+        speedMultiplier: data.settings.speedMultiplier,
+        durationSeconds: null,
         campaignLevel: level,
       });
     },
-    [launchGame]
+    [data.settings.speedMultiplier, launchGame]
   );
 
   const handleSelectBoss = useCallback(
@@ -94,14 +132,21 @@ export default function App() {
       launchGame({
         mode: 'boss',
         difficulty: boss.difficulty,
+        speedMultiplier: data.settings.speedMultiplier,
+        durationSeconds: null,
         boss,
       });
     },
-    [launchGame]
+    [data.settings.speedMultiplier, launchGame]
   );
 
   const handleStartPractice = useCallback(
-    (opts: { difficulty: Difficulty; speed: number; focusWeakKeys: boolean }) => {
+    (opts: {
+      difficulty: Difficulty;
+      speed: number;
+      focusWeakKeys: boolean;
+      durationMinutes: DurationMinutes;
+    }) => {
       setData((prev) => {
         const next: StoredGameData = {
           ...prev,
@@ -109,6 +154,7 @@ export default function App() {
             ...prev.settings,
             practiceSpeed: opts.speed,
             practiceFocusWeakKeys: opts.focusWeakKeys,
+            preferredDurationMinutes: opts.durationMinutes,
           },
         };
         saveGameData(next);
@@ -117,6 +163,8 @@ export default function App() {
       launchGame({
         mode: 'practice',
         difficulty: opts.difficulty,
+        durationSeconds:
+          opts.durationMinutes !== null ? opts.durationMinutes * 60 : null,
         practiceSpeed: opts.speed,
         practiceFocusWeakKeys: opts.focusWeakKeys,
       });
@@ -128,10 +176,19 @@ export default function App() {
     launchGame({
       mode: 'practice',
       difficulty: data.settings.difficulty,
+      durationSeconds:
+        data.settings.preferredDurationMinutes !== null
+          ? data.settings.preferredDurationMinutes * 60
+          : null,
       practiceSpeed: data.settings.practiceSpeed,
       practiceFocusWeakKeys: true,
     });
-  }, [data.settings.difficulty, data.settings.practiceSpeed, launchGame]);
+  }, [
+    data.settings.difficulty,
+    data.settings.practiceSpeed,
+    data.settings.preferredDurationMinutes,
+    launchGame,
+  ]);
 
   const handleUpdateSettings = useCallback((patch: Partial<GameSettings>) => {
     setData((prev) => {
@@ -166,11 +223,6 @@ export default function App() {
     });
   }, [screen]);
 
-  const dataRef = useRef(data);
-  useEffect(() => {
-    dataRef.current = data;
-  }, [data]);
-
   const handleFinishRun = useCallback(
     (record: GameSessionRecord, keyDelta: Record<string, KeyStatRecord>, bonusXp: number) => {
       const { nextData, result } = recordGameSession(dataRef.current, record, keyDelta, bonusXp);
@@ -187,6 +239,8 @@ export default function App() {
     launchGame({
       mode: launchConfig.mode,
       difficulty: launchConfig.difficulty,
+      durationSeconds: launchConfig.durationSeconds,
+      speedMultiplier: launchConfig.speedMultiplier,
       campaignLevel: launchConfig.campaignLevel,
       boss: launchConfig.boss,
       practiceSpeed: launchConfig.practiceSpeed,
@@ -197,6 +251,7 @@ export default function App() {
   const handleResetAllProgress = useCallback(() => {
     const empty = resetGameData();
     arcadeAudio.syncSettings(empty.settings);
+    dataRef.current = empty;
     setData(empty);
   }, []);
 
@@ -231,6 +286,16 @@ export default function App() {
       <CampaignSelectView
         data={data}
         onSelectLevel={handleSelectCampaignLevel}
+        onBack={() => setScreen('menu')}
+      />
+    );
+  }
+
+  if (screen === 'time-attack-setup') {
+    return (
+      <TimeAttackSetupView
+        data={data}
+        onStartTimeAttack={handleStartTimeAttack}
         onBack={() => setScreen('menu')}
       />
     );
@@ -282,7 +347,7 @@ export default function App() {
       data={data}
       onPlayQuick={handlePlayQuick}
       onStartSurvival={handlePlayQuick}
-      onStartTimeAttack={handleStartTimeAttack}
+      onStartTimeAttack={handleOpenTimeAttackSetup}
       onNavigate={setScreen}
       onToggleSound={handleToggleSound}
     />

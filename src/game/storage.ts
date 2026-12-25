@@ -1,5 +1,7 @@
 import {
   AchievementDef,
+  Difficulty,
+  DurationMinutes,
   GameRunResult,
   GameSessionRecord,
   GameSettings,
@@ -11,7 +13,7 @@ import {
 import { ACHIEVEMENTS } from './wordBanks';
 
 const STORAGE_KEY = 'type_rush_word_invaders_v1';
-const DATA_VERSION = 1;
+const DATA_VERSION = 2;
 
 export const DEFAULT_SETTINGS: GameSettings = {
   soundEnabled: true,
@@ -21,9 +23,28 @@ export const DEFAULT_SETTINGS: GameSettings = {
   musicVolume: 0.28,
   difficulty: 'medium',
   visualEffects: true,
+  speedMultiplier: 1.0,
   practiceSpeed: 1.0,
   practiceFocusWeakKeys: false,
+  preferredDurationMinutes: null,
 };
+
+function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.max(min, Math.min(max, value));
+}
+
+function sanitizeDurationMinutes(value: unknown): DurationMinutes {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  const rounded = Math.round(value);
+  if (rounded < 1 || rounded > 120) return null;
+  return rounded;
+}
+
+function sanitizeDifficulty(value: unknown): Difficulty {
+  return value === 'easy' || value === 'medium' || value === 'hard' ? value : 'medium';
+}
 
 export function createEmptyGameData(): StoredGameData {
   return {
@@ -57,31 +78,85 @@ export function loadGameData(): StoredGameData {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return createEmptyGameData();
     const parsed = JSON.parse(raw) as Partial<StoredGameData>;
+    const rawSettings = parsed.settings as Partial<GameSettings> | undefined;
     return {
       version: DATA_VERSION,
       settings: {
-        ...DEFAULT_SETTINGS,
-        ...(parsed.settings ?? {}),
+        soundEnabled:
+          typeof rawSettings?.soundEnabled === 'boolean'
+            ? rawSettings.soundEnabled
+            : DEFAULT_SETTINGS.soundEnabled,
+        shootVolume: clampNumber(rawSettings?.shootVolume, 0, 1, DEFAULT_SETTINGS.shootVolume),
+        explosionVolume: clampNumber(
+          rawSettings?.explosionVolume,
+          0,
+          1,
+          DEFAULT_SETTINGS.explosionVolume
+        ),
+        musicEnabled:
+          typeof rawSettings?.musicEnabled === 'boolean'
+            ? rawSettings.musicEnabled
+            : DEFAULT_SETTINGS.musicEnabled,
+        musicVolume: clampNumber(rawSettings?.musicVolume, 0, 1, DEFAULT_SETTINGS.musicVolume),
+        difficulty: sanitizeDifficulty(rawSettings?.difficulty),
+        visualEffects:
+          typeof rawSettings?.visualEffects === 'boolean'
+            ? rawSettings.visualEffects
+            : DEFAULT_SETTINGS.visualEffects,
+        speedMultiplier: clampNumber(
+          rawSettings?.speedMultiplier,
+          0.6,
+          1.8,
+          DEFAULT_SETTINGS.speedMultiplier
+        ),
+        practiceSpeed: clampNumber(
+          rawSettings?.practiceSpeed,
+          0.5,
+          2.0,
+          DEFAULT_SETTINGS.practiceSpeed
+        ),
+        practiceFocusWeakKeys:
+          typeof rawSettings?.practiceFocusWeakKeys === 'boolean'
+            ? rawSettings.practiceFocusWeakKeys
+            : DEFAULT_SETTINGS.practiceFocusWeakKeys,
+        preferredDurationMinutes: sanitizeDurationMinutes(rawSettings?.preferredDurationMinutes),
       },
-      totalXp: typeof parsed.totalXp === 'number' ? parsed.totalXp : 0,
-      unlockedCampaignLevel:
-        typeof parsed.unlockedCampaignLevel === 'number' ? parsed.unlockedCampaignLevel : 1,
-      campaignBestScores: parsed.campaignBestScores ?? {},
+      totalXp: Math.max(0, clampNumber(parsed.totalXp, 0, 10_000_000, 0)),
+      unlockedCampaignLevel: Math.round(
+        clampNumber(parsed.unlockedCampaignLevel, 1, 6, 1)
+      ),
+      campaignBestScores:
+        parsed.campaignBestScores && typeof parsed.campaignBestScores === 'object'
+          ? parsed.campaignBestScores
+          : {},
       defeatedBossIds: Array.isArray(parsed.defeatedBossIds) ? parsed.defeatedBossIds : [],
       highScores: {
-        survival: parsed.highScores?.survival ?? 0,
-        timeAttack: parsed.highScores?.timeAttack ?? 0,
-        timeAttackWords: parsed.highScores?.timeAttackWords ?? 0,
-        bestWpm: parsed.highScores?.bestWpm ?? 0,
-        bestSurvivalSeconds: parsed.highScores?.bestSurvivalSeconds ?? 0,
+        survival: Math.max(0, clampNumber(parsed.highScores?.survival, 0, 100_000_000, 0)),
+        timeAttack: Math.max(0, clampNumber(parsed.highScores?.timeAttack, 0, 100_000_000, 0)),
+        timeAttackWords: Math.max(
+          0,
+          clampNumber(parsed.highScores?.timeAttackWords, 0, 100_000, 0)
+        ),
+        bestWpm: Math.max(0, clampNumber(parsed.highScores?.bestWpm, 0, 500, 0)),
+        bestSurvivalSeconds: Math.max(
+          0,
+          clampNumber(parsed.highScores?.bestSurvivalSeconds, 0, 86_400, 0)
+        ),
       },
       streak: {
-        current: parsed.streak?.current ?? 0,
-        longest: parsed.streak?.longest ?? 0,
-        lastActiveDate: parsed.streak?.lastActiveDate ?? null,
+        current: Math.max(0, Math.round(clampNumber(parsed.streak?.current, 0, 10_000, 0))),
+        longest: Math.max(0, Math.round(clampNumber(parsed.streak?.longest, 0, 10_000, 0))),
+        lastActiveDate:
+          typeof parsed.streak?.lastActiveDate === 'string'
+            ? parsed.streak.lastActiveDate
+            : null,
       },
-      achievements: parsed.achievements ?? {},
-      keyStats: parsed.keyStats ?? {},
+      achievements:
+        parsed.achievements && typeof parsed.achievements === 'object'
+          ? parsed.achievements
+          : {},
+      keyStats:
+        parsed.keyStats && typeof parsed.keyStats === 'object' ? parsed.keyStats : {},
       sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
     };
   } catch {
@@ -94,7 +169,7 @@ export function saveGameData(data: StoredGameData): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
   } catch {
-    // Ignore storage quota errors
+    // Ignore storage quota or private-browsing errors
   }
 }
 
@@ -212,10 +287,14 @@ export function recordGameSession(
     defeatedBossIds.push(record.bossId);
   }
 
-  // High scores
+  // High scores & personal best for the current mode
   const isNewBestScore =
     (record.mode === 'survival' && record.score > prev.highScores.survival && record.score > 0) ||
-    (record.mode === 'time-attack' && record.score > prev.highScores.timeAttack && record.score > 0);
+    (record.mode === 'time-attack' && record.score > prev.highScores.timeAttack && record.score > 0) ||
+    (record.mode === 'campaign' &&
+      record.campaignLevelId !== undefined &&
+      record.score > (prev.campaignBestScores[record.campaignLevelId] ?? 0) &&
+      record.score > 0);
   const isNewBestWpm = record.wpm > prev.highScores.bestWpm && record.wpm > 0;
 
   const highScores = {
@@ -238,6 +317,18 @@ export function recordGameSession(
         : prev.highScores.bestSurvivalSeconds,
   };
 
+  const personalBestScore =
+    record.mode === 'survival'
+      ? highScores.survival
+      : record.mode === 'time-attack'
+      ? highScores.timeAttack
+      : record.mode === 'campaign' && record.campaignLevelId
+      ? campaignBestScores[record.campaignLevelId] ?? record.score
+      : Math.max(
+          record.score,
+          ...prev.sessions.filter((s) => s.mode === record.mode).map((s) => s.score)
+        );
+
   // Achievements evaluation
   const nextAchievements = { ...prev.achievements };
   const unlockedAchievements: AchievementDef[] = [];
@@ -255,8 +346,14 @@ export function recordGameSession(
   checkAch('wpm-85', record.wpm >= 85 && record.accuracy >= 92);
   checkAch('accuracy-97', record.accuracy >= 97 && record.wordsDestroyed >= 15);
   checkAch('boss-slayer', record.mode === 'boss' && record.victory);
-  checkAch('campaign-3', unlockedCampaignLevel >= 4 || (record.campaignLevelId === 3 && record.victory));
-  checkAch('campaign-6', record.mode === 'campaign' && record.campaignLevelId === 6 && record.victory);
+  checkAch(
+    'campaign-3',
+    unlockedCampaignLevel >= 4 || (record.campaignLevelId === 3 && record.victory)
+  );
+  checkAch(
+    'campaign-6',
+    record.mode === 'campaign' && record.campaignLevelId === 6 && record.victory
+  );
   checkAch('time-attack-25', record.mode === 'time-attack' && record.wordsDestroyed >= 25);
   checkAch('survival-2000', record.mode === 'survival' && record.score >= 2000);
 
@@ -295,6 +392,7 @@ export function recordGameSession(
       ...savedRecord,
       isNewBestScore,
       isNewBestWpm,
+      personalBestScore,
       leveledUp: nextLevel.level > prevLevel.level,
       previousLevel: prevLevel.level,
       newLevel: nextLevel.level,
@@ -319,7 +417,7 @@ export function getWeakKeys(data: StoredGameData): WeakKeyStat[] {
         attempts: rec.attempts,
         hits: rec.hits,
         misses: rec.misses,
-        accuracy: Math.max(0, Math.round((rec.hits / rec.attempts) * 100)),
+        accuracy: Math.max(0, Math.round((rec.hits / Math.max(1, rec.attempts)) * 100)),
         topConfusion,
       };
     })
@@ -364,4 +462,15 @@ export function formatSecondsCompact(totalSeconds: number): string {
   if (h > 0) return `${h}h ${m}m`;
   if (m > 0) return `${m}m ${rem}s`;
   return `${rem}s`;
+}
+
+export function formatClockTimer(totalSeconds: number): string {
+  const s = Math.max(0, Math.ceil(totalSeconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  if (h > 0) {
+    return `${h}:${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+  }
+  return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
 }

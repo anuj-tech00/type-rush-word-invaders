@@ -167,8 +167,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             title="Time Attack"
             meta={
               data.highScores.timeAttack > 0
-                ? `Best ${data.highScores.timeAttack.toLocaleString()} pts`
-                : '60s high-score sprint'
+                ? `Best ${data.highScores.timeAttack.toLocaleString()} pts · Custom timer`
+                : '1–120m custom · Presets'
             }
             accent="hover:border-amber-400/55"
             onClick={() => runAction(onStartTimeAttack)}

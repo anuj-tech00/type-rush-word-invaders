@@ -145,11 +145,14 @@ export const StatisticsView: React.FC<StatisticsViewProps> = ({
             <Flame className="h-5 w-5 text-violet-400" />
             <div>
               <p className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-                Daily Streak
+                Streak · Mistakes · Best Run
               </p>
-              <p className="font-mono text-xl font-bold tabular-nums text-white">
+              <p className="font-mono text-base font-bold tabular-nums text-white">
                 {data.streak.current}d
-                <span className="ml-2 text-xs text-slate-400">best {data.streak.longest}d</span>
+                <span className="ml-2 text-xs text-rose-300">{totalMistakes.toLocaleString()} miss</span>
+                <span className="ml-2 text-xs text-emerald-300">
+                  {formatSecondsCompact(data.highScores.bestSurvivalSeconds)}
+                </span>
               </p>
             </div>
           </div>
