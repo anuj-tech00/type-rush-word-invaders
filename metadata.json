@@ -1,0 +1,6 @@
+{
+  "name": "TYPE RUSH",
+  "description": "A futuristic desktop-first English typing speed game with real-time WPM analytics, Practice Arena, Challenge Mode tiers, mechanical audio feedback, and local progress tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
